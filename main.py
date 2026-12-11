@@ -1,6 +1,5 @@
 import os
 import asyncio
-import aiohttp
 from bot import PizzaBot
 from dispatcher import Dispatcher
 from messenger import Messenger
@@ -15,26 +14,19 @@ async def main():
         raise RuntimeError("Не задан TELEGRAM_TOKEN")
 
     storage = SQLiteStorage()
-    timeout = aiohttp.ClientTimeout(total=75)
-    connector = aiohttp.TCPConnector(limit=0)
 
     try:
-        async with aiohttp.ClientSession(
-            timeout=timeout,
-            connector=connector
-        ) as session:
-            api = TelegramAPI(token, session)
-            messenger = Messenger(api)
-            dispatcher = Dispatcher(
-                get_handlers(),
-                messenger,
-                storage
-            )
-            bot = PizzaBot(api, dispatcher)
+        api = TelegramAPI(token)
+        messenger = Messenger(api)
+        dispatcher = Dispatcher(
+            get_handlers(),
+            messenger,
+            storage
+        )
+        bot = PizzaBot(api, dispatcher)
 
-            print("Асинхронный бот заказа пиццы запущен")
-            await bot.run()
-
+        print("Асинхронный бот заказа пиццы запущен")
+        await bot.run()
     finally:
         storage.close()
 

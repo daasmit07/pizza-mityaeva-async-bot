@@ -1,34 +1,55 @@
 ﻿import os
-import aiohttp
+import json
+import asyncio
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 class TelegramAPIError(RuntimeError):
     pass
 
 class TelegramAPI:
-
-    def __init__(self, token, session: aiohttp.ClientSession):
+    def __init__(self, token):
         base_url = os.getenv(
             "TELEGRAM_BASE_URL",
             "https://api.telegram.org"
         ).rstrip("/")
-
         self.url = f"{base_url}/bot{token}/"
-        self.session = session
+
+    def _request(self, method, data):
+        body = json.dumps(data).encode("utf-8")
+        request = Request(
+            self.url + method,
+            data=body,
+            headers={"Content-Type": "application/json"}
+        )
+
+        try:
+            with urlopen(request, timeout=60) as response:
+                result = json.loads(response.read())
+        except HTTPError as error:
+            try:
+                details = json.loads(error.read())
+                description = details.get("description", error.reason)
+            except ValueError:
+                description = error.reason
+
+            raise TelegramAPIError(
+                f"{method}: {error.code} - {description}"
+            ) from None
+
+        if not result.get("ok", True):
+            raise TelegramAPIError(
+                f"{method}: {result.get('description', 'Ошибка API')}"
+            )
+
+        return result["result"]
 
     async def request(self, method, data=None):
-        async with self.session.post(
-            self.url + method,
-            json=data or {}
-        ) as response:
-
-            result = await response.json(content_type=None)
-
-            if response.status >= 400 or not result.get("ok", True):
-                raise TelegramAPIError(
-                    f"{method}: {result.get('description', response.status)}"
-                )
-
-            return result["result"]
+        return await asyncio.to_thread(
+            self._request,
+            method,
+            data or {}
+        )
 
     async def get_updates(self, offset=0):
         return await self.request("getUpdates", {
@@ -60,9 +81,7 @@ class TelegramAPI:
             return await self.request("answerCallbackQuery", {
                 "callback_query_id": callback_id
             })
-
         except TelegramAPIError as error:
             if "query is too old" in str(error).lower():
                 return None
-
             raise
